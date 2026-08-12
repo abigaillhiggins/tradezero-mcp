@@ -1,4 +1,4 @@
-"""Axiom journal MCP server.
+"""TradeZero journal MCP server.
 
 Read-only access to a TradeZero trading journal for AI agents.
 
