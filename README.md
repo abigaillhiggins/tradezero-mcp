@@ -1,5 +1,8 @@
 # TradeZero MCP Server
 
+[![ci](https://github.com/abigaillhiggins/tradezero-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/abigaillhiggins/tradezero-mcp/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A read-only [Model Context Protocol](https://modelcontextprotocol.io) server for
 [TradeZero](https://tradezero.com) accounts. Connect it to Claude, Cursor, or any
 MCP client and ask questions about your own trading in plain English:
@@ -53,7 +56,7 @@ git clone https://github.com/abigaillhiggins/tradezero-mcp
 cd tradezero-mcp/prototype
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
-cp ../spikes/tradezero/.env.example .env    # add your keys — .env is gitignored
+cp .env.example .env                        # add your keys — .env is gitignored
 .venv/bin/python ingest.py                  # first sync into journal.db
 ```
 
@@ -115,6 +118,13 @@ research/      date-stamped findings on the TradeZero API — including
                behaviour the official docs get wrong
 spikes/        runnable read-only probes used to establish the findings
 ```
+
+## Contributing & security
+
+The read-only invariant is tested (`prototype/test_readonly.py`) and enforced
+in CI on every PR — see [`CONTRIBUTING.md`](CONTRIBUTING.md) for the ground
+rules and [`SECURITY.md`](SECURITY.md) for the threat model and how to report
+a way around the whitelist.
 
 ## License
 

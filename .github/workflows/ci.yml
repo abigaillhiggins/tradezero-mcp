@@ -1,0 +1,42 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  readonly-invariant:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r prototype/requirements.txt
+      - name: Compile everything
+        run: python -m py_compile prototype/*.py spikes/tradezero/*.py
+      - name: Read-only invariant (no network; runs with no credentials)
+        run: cd prototype && python test_readonly.py
+      - name: Server boots and lists tools
+        run: |
+          cd prototype
+          python - <<'PY'
+          import json, subprocess, sys
+          p = subprocess.Popen([sys.executable, "server.py"], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+          p.stdin.write(json.dumps({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+              "protocolVersion":"2025-06-18","capabilities":{},
+              "clientInfo":{"name":"ci","version":"0"}}})+"\n"); p.stdin.flush()
+          info = json.loads(p.stdout.readline())["result"]["serverInfo"]
+          p.stdin.write(json.dumps({"jsonrpc":"2.0","method":"notifications/initialized"})+"\n"); p.stdin.flush()
+          p.stdin.write(json.dumps({"jsonrpc":"2.0","id":2,"method":"tools/list"})+"\n"); p.stdin.flush()
+          tools = [t["name"] for t in json.loads(p.stdout.readline())["result"]["tools"]]
+          p.terminate()
+          assert info["name"] == "tradezero-journal", info
+          banned = [t for t in tools if any(w in t for w in ("order","buy","sell","cancel","locate"))]
+          assert not banned, f"trading-shaped tools present: {banned}"
+          assert len(tools) == 9, tools
+          print("server OK:", info["name"], "| tools:", len(tools), "| trading tools: none")
+          PY
