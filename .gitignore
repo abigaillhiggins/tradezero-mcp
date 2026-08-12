@@ -1,0 +1,27 @@
+# Secrets. TZ-API-SECRET-KEY grants full order-placement power on a live account —
+# it is a password, not an analytics key. TradeZero offers no read-only key scoping.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Raw API dumps. May contain account IDs and position detail.
+out/
+spikes/**/out/
+fixtures/**/live/
+
+# Local journal store — contains real trading data
+*.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# OS
+.DS_Store
