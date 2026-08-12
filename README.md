@@ -1,99 +1,129 @@
-# Axiom
+# TradeZero MCP Server
 
-A trading journal for TradeZero accounts — research, spikes, and a working
-prototype: SQLite ingest, FIFO round-trip matching, and a **read-only MCP
-server** that lets AI agents query the journal in natural language.
+A read-only [Model Context Protocol](https://modelcontextprotocol.io) server for
+[TradeZero](https://tradezero.com) accounts. Connect it to Claude, Cursor, or any
+MCP client and ask questions about your own trading in plain English:
 
-Built for one trader's cash account; published because the research answers
-questions TradeZero's docs don't, and because (as far as we could find) no
-TradeZero MCP server existed before this one.
+> *"Sync my journal — how did this week go?"*
+> *"What did that Monday trade actually cost me in fees?"*
+> *"When was my last trade before that, and how did it end?"*
+> *"Add a diary note to Tuesday's session."*
+
+Your fills are pulled into a local SQLite journal, matched into round trips, and
+served to the model as clean, correct data — while the server **structurally
+cannot trade**.
 
 ## Why read-only is enforced in code
 
-TradeZero API keys are **unscoped** — the same secret that reads your fill
-history places live orders, and there are no read-only keys, no IP allowlist,
-and no key expiry (verified 2026-08-10). Handing that to an AI agent through
-an MCP server would be reckless, so this project substitutes its own scoping:
+TradeZero API keys are **unscoped**: the same secret that reads your history can
+place live orders. There are no read-only keys, no IP allowlist, no expiry
+(verified 2026-08-10). Handing that to an AI agent as-is would be reckless, so
+this server supplies the scoping TradeZero doesn't:
 
-- `tz_client.py` implements **only GET**, against a whitelist of read paths.
-  Order placement, cancellation, and locate mutations have no transport here.
-- The MCP server links against that client. No connected agent can trade,
-  and the credential never enters an agent's context.
+- The HTTP client implements **only GET**, against a whitelist of read paths.
+  Order placement, cancellation, and locate endpoints have no transport in the
+  process — a prompt-injected agent has nothing to call.
+- Your API secret stays in the server's environment. Connected models never
+  see it.
+- No tool gives trading advice. The server serves records and arithmetic.
 
-## Layout
+## Tools
 
-```
-CLAUDE.md            the research agent's brief (operating rules, hazards, design system)
-research/            verified findings, date-stamped, sources cited
-  02-tradezero.md      what the API actually does — including what the docs get wrong
-  05-mcp-server.md     the MCP server design and rationale
-  RECOMMENDATION.md    decision matrix, stacks, build order
-spikes/tradezero/    runnable read-only probes (answers the timezone, rate-limit,
-                     and fee-reconciliation questions against a live account)
-prototype/           the working piece: ingest → SQLite → journal views → MCP server
-```
+| Tool | What it does |
+|---|---|
+| `sync_now(days)` | Pull latest fills, cash ledger, and account snapshot into the local journal. Idempotent; paced to TradeZero's 1 req/s limit. |
+| `get_account_snapshot()` | Live balances, buying power, and session-to-date totals. |
+| `get_open_positions()` | Live open positions. |
+| `get_fills(start, end, symbol)` | Individual executions — verbatim net, fees, and each timestamp in ET, UTC, and your local time. |
+| `get_round_trips(start, end, symbol)` | Completed trades, FIFO-matched, with hold times and allocated fees. |
+| `get_stats(start, end)` | Win rate, average win/loss, expectancy per trade, hold-time stats, per-symbol breakdown. |
+| `get_costs(start, end)` | Full cost reconciliation: gross → commission → fees → residual → net, plus the cash ledger by category. |
+| `append_diary_note(date, text)` | Write a note against a session date. Stored locally only. |
+| `get_diary_notes(start, end)` | Read notes back. |
 
-## Findings worth knowing (all verified against a live account)
+## Quick start
 
-- **`netProceeds` ≠ `gross − totalFees − commission`, on every fill.** There is
-  an unattributed ~$0.0002/share cost inside the broker's net figure. Use
-  `netProceeds` verbatim or your journal overstates every trade.
-- **`execTime` is US Eastern** and is the *only* intraday timestamp —
-  `tradeDate` is date-only. Undocumented; confirmed empirically.
-- **The history API is a rolling 365-day window.** Fills age out permanently.
-  Sync early, never delete.
-- **`tradeId` is a key, not an order** — ids are not chronological.
-- **Historical fills carry no `clientOrderId`, `route`, or short/cover
-  semantics**, and the documented fill→order join collides on partial fills.
-- **Cash-ledger rows can appear late, backdated**, and carry `cashType`
-  values the docs don't list (e.g. `"Banking"`).
-- Paper accounts return `{"orders": []}` forever — you cannot develop
-  against paper.
-
-Details, sources, and dates in `research/`.
-
-## Run it against your own account
-
-Requires Python 3.11+ and a TradeZero account with the API Trading add-on
-(keys are generated at https://portal.tradezero.com — the secret is shown
-exactly once).
+**Prerequisites:** Python 3.11+, a TradeZero account with the API Trading add-on.
+Generate keys at [portal.tradezero.com](https://portal.tradezero.com)
+(Trade → Platform Selection → enable API Trading → sign the agreement →
+API Keys → Generate). The secret is shown exactly once.
 
 ```sh
-cd prototype
-python3 -m venv .venv && .venv/bin/pip install mcp
-cp ../spikes/tradezero/.env.example .env   # then add your keys — .env is gitignored
-.venv/bin/python ingest.py                 # sync fills/cash into journal.db
-.venv/bin/python server.py                 # stdio MCP server
+git clone https://github.com/abigaillhiggins/tradezero-mcp
+cd tradezero-mcp/prototype
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+
+cp ../spikes/tradezero/.env.example .env    # add your keys — .env is gitignored
+.venv/bin/python ingest.py                  # first sync into journal.db
 ```
 
-Claude Code picks the server up from `prototype/.mcp.json` automatically when
-started in that directory. Tools exposed to agents: `sync_now`,
-`get_account_snapshot`, `get_open_positions`, `get_fills`, `get_round_trips`,
-`get_stats`, `get_costs`, `append_diary_note`, `get_diary_notes` — described
-in `prototype/README.md`.
+### Claude Code
 
-**Note:** round trips are FIFO-matched, which is only sound for cash,
-long-only accounts. If your account shorts, fills alone cannot tell a short
-entry from a long exit (see `research/02-tradezero.md`) — don't trust the
-trip matching until that's handled.
+The repo ships `prototype/.mcp.json` — start Claude Code in `prototype/` and the
+server connects automatically.
 
-## Safety and secrets
+### Claude Desktop / other MCP clients
 
-- Keys go in `.env` (gitignored) and nowhere else. The pre-commit reality
-  check: `git status --ignored` should list `.env`, `out/`, and `*.db`.
-- If a secret is ever exposed, regenerate it in the portal immediately —
-  and note TradeZero allows only one active pair per account, so rotation
-  breaks other tools using it.
-- Raw API dumps are account-scrubbed before they leave the machine.
+Add to `claude_desktop_config.json` (or your client's equivalent), with absolute
+paths:
+
+```json
+{
+  "mcpServers": {
+    "tradezero-journal": {
+      "command": "/path/to/tradezero-mcp/prototype/.venv/bin/python",
+      "args": ["/path/to/tradezero-mcp/prototype/server.py"]
+    }
+  }
+}
+```
+
+The server reads credentials from `prototype/.env`; you can pass
+`TZ_API_KEY_ID` / `TZ_API_SECRET_KEY` / `TZ_ACCOUNT_ID` via the config's `env`
+block instead if you prefer.
+
+## Correctness rules baked in
+
+These come from testing against a live account, and they're why the tools serve
+a journal rather than raw API rows (full evidence in [`research/`](research/)):
+
+- **`netProceeds` is taken verbatim, never recomputed.** On every fill sampled,
+  `gross − fees − commission` disagreed with the broker's net by ~$0.0002/share —
+  there is a cost component the fee fields don't carry. Recomputing overstates
+  every trade.
+- **`execTime` is US Eastern** and is the only intraday timestamp (`tradeDate`
+  is date-only). Stored as UTC plus the original string.
+- **The history API is a rolling 365-day window** — fills age out permanently.
+  The journal never deletes; sync regularly.
+- **`tradeId` is the dedup key** and is *not* chronological.
+- Busted (`canceled`) fills are excluded from every number.
+- Cash-ledger rows can appear late with backdated dates; content-hash dedup
+  handles re-syncs.
+
+**Limitation:** round trips are FIFO-matched, which is only sound for **cash,
+long-only** accounts. TradeZero's historical fills don't distinguish a short
+entry from a long exit, so if your account shorts, don't trust the trip
+matching until that's handled (see
+[`research/02-tradezero.md`](research/02-tradezero.md)).
+
+## Repository layout
+
+```
+prototype/     the server: tz_client.py (GET-only client), ingest.py,
+               journal.py, server.py, .mcp.json
+research/      date-stamped findings on the TradeZero API — including
+               behaviour the official docs get wrong
+spikes/        runnable read-only probes used to establish the findings
+```
 
 ## License
 
-MIT — see `LICENSE`.
+MIT — see [`LICENSE`](LICENSE).
 
 ## Disclaimers
 
 Not affiliated with or endorsed by TradeZero. Not investment advice — this
 software records and reconciles; it does not evaluate strategies or recommend
-trades. Verify all API behaviour against your own account and entity;
-TradeZero operates different broker-dealers by jurisdiction and behaviour was
-verified against one TradeZero Inc (Bahamas) cash account in 2026.
+trades. TradeZero operates different broker-dealers by jurisdiction; behaviour
+was verified against one TradeZero Inc (Bahamas) cash account in 2026 — verify
+against your own account and entity.

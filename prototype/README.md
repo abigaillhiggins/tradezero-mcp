@@ -1,6 +1,7 @@
-# Axiom prototype — journal store + MCP server
+# Journal store + MCP server
 
 The journal's data layer and a read-only MCP server over it. Built 2026-08-12.
+See the [repository README](../README.md) for setup and client configuration.
 
 ```
 tz_client.py   read-only TradeZero HTTP client — GET only, whitelisted paths,

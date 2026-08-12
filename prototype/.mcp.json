@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "axiom-journal": {
+    "tradezero-journal": {
       "command": ".venv/bin/python",
       "args": ["server.py"]
     }

@@ -27,7 +27,7 @@ import ingest
 import journal
 
 mcp = MCPServer(
-    name="axiom-journal",
+    name="tradezero-journal",
     version="0.1.0",
     instructions=(
         "Read-only trading journal over a TradeZero cash account (long-only, "
