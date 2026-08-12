@@ -86,6 +86,10 @@ trip matching until that's handled.
   breaks other tools using it.
 - Raw API dumps are account-scrubbed before they leave the machine.
 
+## License
+
+MIT — see `LICENSE`.
+
 ## Disclaimers
 
 Not affiliated with or endorsed by TradeZero. Not investment advice — this
