@@ -81,8 +81,10 @@ def main() -> int:
         except Exception as exc:
             failures.append(f"unexpected {type(exc).__name__} for {path!r}: {exc}")
 
-    # Redaction: the secret must never survive into an error string.
-    if "SECRET" in tz._redact("boom SECRET boom", "SECRET"):
+    # Redaction: the secret must never survive into an error string. Use a
+    # value that cannot collide with the redaction placeholder's own text.
+    leaked = "hunter2-3b1f9c"
+    if leaked in tz._redact(f"HTTP 500: auth {leaked} rejected", leaked):
         failures.append("secret redaction failed")
 
     # The client must not define any non-GET entry point.
